@@ -1,135 +1,132 @@
 import streamlit as st
-import matplotlib.pyplot as plt
-import pandas as pd
-from model import predict_claim, get_accuracy, get_data
+from model import predict_claim, get_accuracy
 
-# ---------------- Session State ----------------
-if "data" not in st.session_state:
-    st.session_state.data = get_data()
-
-if "chat_history" not in st.session_state:
-    st.session_state.chat_history = []
-
-if "last_result" not in st.session_state:
-    st.session_state.last_result = None
+# ---------------- Page Config ----------------
+st.set_page_config(page_title="AI Insurance System", layout="centered")
 
 # ---------------- Title ----------------
-st.title("AI Insurance Claim System")
+st.markdown("<h1 style='text-align: center;'>AI Insurance Claim System</h1>", unsafe_allow_html=True)
 
 # ---------------- Accuracy ----------------
-st.write("Model Accuracy:", round(get_accuracy()*100, 2), "%")
+st.markdown(f"<p style='text-align: center; color:lightgreen;'>Model Accuracy: {round(get_accuracy()*100,2)}%</p>", unsafe_allow_html=True)
 
-# ---------------- Dashboard ----------------
-st.subheader("📊 Claim Analysis Dashboard")
-
-data = st.session_state.data
-fraud_counts = data["Fraud"].value_counts().reindex([0,1], fill_value=0)
-
-fig, ax = plt.subplots()
-ax.bar(["Genuine", "Fraud"], fraud_counts)
-ax.set_ylabel("Number of Claims")
-ax.set_title("Fraud vs Genuine Claims")
-
-st.pyplot(fig)
+# ---------------- Divider ----------------
+st.markdown("---")
 
 # ---------------- Input Section ----------------
-st.subheader("Enter Claim Details")
+st.subheader("📋 Enter Claim Details")
 
-amount = st.number_input("Enter Claim Amount")
+col1, col2 = st.columns(2)
 
-claim_type = st.selectbox("Claim Type", ["Accident", "Theft"])
-time = st.selectbox("Time", ["Day", "Night"])
-previous_claims = st.number_input("Previous Claims")
-location = st.selectbox("Location Risk", ["Low", "High"])
+with col1:
+    age = st.number_input("Age", 18, 100, 30)
+    months = st.number_input("Months as Customer", 0, 500, 100)
+    policy_state = st.selectbox("Policy State", ["OH", "IL", "IN"])
+    vehicles = st.number_input("Vehicles Involved", 1, 5, 1)
 
-# Convert to numeric
-type_val = 1 if claim_type == "Theft" else 0
-time_val = 1 if time == "Night" else 0
-loc_val = 1 if location == "High" else 0
+with col2:
+    incident_type = st.selectbox("Incident Type", [
+        "Single Vehicle Collision",
+        "Multi-vehicle Collision",
+        "Parked Car",
+        "Vehicle Theft"
+    ])
+    severity = st.selectbox("Incident Severity", [
+        "Minor Damage",
+        "Major Damage",
+        "Total Loss"
+    ])
+    amount = st.number_input("Claim Amount", 0, 100000, 5000)
+
+# ---------------- Encoding ----------------
+state_map = {"OH": 0, "IL": 1, "IN": 2}
+
+incident_map = {
+    "Single Vehicle Collision": 0,
+    "Multi-vehicle Collision": 1,
+    "Parked Car": 2,
+    "Vehicle Theft": 3
+}
+
+severity_map = {
+    "Minor Damage": 0,
+    "Major Damage": 1,
+    "Total Loss": 2
+}
 
 # ---------------- Prediction ----------------
-if st.button("Submit"):
-    features = [amount, type_val, time_val, previous_claims, loc_val]
-    result, prob = predict_claim(features)
+st.markdown("---")
 
+if st.button("🚀 Analyze Claim"):
+    features = [
+        age,
+        months,
+        state_map[policy_state],
+        incident_map[incident_type],
+        severity_map[severity],
+        amount,
+        vehicles
+    ]
+
+    result, prob = predict_claim(features)
     st.session_state.last_result = result
 
-    new_row = {
-        "Amount": amount,
-        "Type": type_val,
-        "Time": time_val,
-        "PreviousClaims": previous_claims,
-        "LocationRisk": loc_val,
-        "Fraud": result
-    }
-
-    st.session_state.data = pd.concat(
-        [st.session_state.data, pd.DataFrame([new_row])],
-        ignore_index=True
-    )
-
     if result == 0:
-        st.success(f"Claim Approved ✅ (Fraud Probability: {round(prob*100,2)}%)")
+        st.markdown(
+            f"""
+            <div style='background-color:#0f5132; padding:15px; border-radius:10px;'>
+                <h3 style='color:white;'>✅ Claim Approved</h3>
+                <p style='color:white;'>Fraud Probability: {round(prob*100,2)}%</p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
     else:
-        st.error(f"Fraud Detected ⚠️ (Fraud Probability: {round(prob*100,2)}%)")
+        st.markdown(
+            f"""
+            <div style='background-color:#842029; padding:15px; border-radius:10px;'>
+                <h3 style='color:white;'>⚠️ Fraud Detected</h3>
+                <p style='color:white;'>Fraud Probability: {round(prob*100,2)}%</p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
 
-# ---------------- Hybrid Chatbot ----------------
-st.subheader("🤖 AI Claim Assistant (Hybrid Mode)")
+# ---------------- Chatbot ----------------
+st.markdown("---")
+st.subheader("🤖 AI Claim Assistant")
 
-user_query = st.text_input("Ask anything about your claim:")
+query = st.text_input("Ask about your claim:")
 
-def hybrid_response(query):
-    query = query.lower()
+def hybrid_response(q):
+    q = q.lower()
 
-    # -------- Rule-Based --------
-    if "why" in query and ("reject" in query or "rejected" in query):
-        if st.session_state.last_result == 1:
-            return "Your claim was flagged as fraud due to high-risk factors such as high claim amount, theft type, multiple previous claims, or high-risk location."
+    if "why" in q and ("reject" in q or "rejected" in q):
+        if st.session_state.get("last_result") == 1:
+            return "Your claim was flagged due to high risk factors like claim amount, severity, or multiple vehicles."
         else:
-            return "Your claim was approved because it shows low-risk characteristics."
+            return "Your claim was approved due to low risk profile."
 
-    elif "improve" in query or "approve" in query:
-        return "To improve approval chances: keep claim amount reasonable, avoid frequent claims, and provide accurate information."
+    elif "improve" in q:
+        return "Reduce claim amount, avoid repeated claims, and provide accurate details."
 
-    elif "fraud" in query:
-        return "Fraud is detected using patterns like repeated claims, high claim amount, risky location, and suspicious timing."
+    elif "fraud" in q:
+        return "Fraud is detected using patterns like severity, claim history, and unusual behavior."
 
-    elif "hello" in query or "hi" in query:
-        return "Hello! I can help you understand your claim decision and how to improve it."
-
-    elif "feature" in query or "factor" in query:
-        return "Important factors include claim amount, type of claim, time of incident, previous claims, and location risk."
-
-    # -------- Smart Fallback --------
     else:
-        return f"""
-        Based on your query: "{query}"
+        return "Ask about claim approval, fraud reasons, or improvements."
 
-        In this system, insurance claims are evaluated using risk analysis.
-
-        Key factors include:
-        - Claim amount
-        - Claim type
-        - Previous claims history
-        - Location risk
-
-        Please try asking:
-        - Why was my claim rejected?
-        - How can I improve approval chances?
-        """
-
-# Chat button
 if st.button("Ask AI"):
-    if user_query:
-        with st.spinner("Thinking..."):
-            reply = hybrid_response(user_query)
+    if query:
+        reply = hybrid_response(query)
 
-        st.session_state.chat_history.append(("You", user_query))
+        if "chat_history" not in st.session_state:
+            st.session_state.chat_history = []
+
+        st.session_state.chat_history.append(("You", query))
         st.session_state.chat_history.append(("AI", reply))
 
 # Display chat
-for sender, message in st.session_state.chat_history:
-    if sender == "You":
-        st.markdown(f"**You:** {message}")
-    else:
-        st.markdown(f"**AI:** {message}")
+if "chat_history" in st.session_state:
+    for sender, msg in st.session_state.chat_history:
+        st.markdown(f"**{sender}:** {msg}")
